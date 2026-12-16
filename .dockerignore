@@ -1,4 +1,6 @@
 .venv
+.dbt-venv
+*venv*
 __pycache__
 *.pyc
 .git
@@ -6,4 +8,5 @@ logs
 data
 mta_dbt/target
 mta_dbt/dbt_packages
-.DS_Store
+.DS_Storeairflow_logs/
+airflow_logs/
