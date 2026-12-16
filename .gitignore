@@ -9,3 +9,9 @@ __pycache__/
 .mypy_cache/
 *.log
 metrics.csv
+
+
+.dbt-venv
+*venv*airflow_logs/
+airflow_logs/
+mta_dbt/dbt_packages/
