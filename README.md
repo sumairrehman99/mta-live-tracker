@@ -1,24 +1,8 @@
 # MTA Live Tracker
 
-A real-time NYC subway tracking and analytics platform built to process live MTA GTFS-Realtime data. The project ingests train updates through a streaming pipeline, stores and processes the data, and exposes real-time information through an API and dashboard.
+A real-time NYC subway tracking and analytics platform built on live MTA GTFS-Realtime data. Train updates stream through Kafka, live arrivals are served from Redis through a FastAPI backend and Streamlit dashboard, and a sample of the stream lands in PostgreSQL where dbt models it into tested analytics marts on an Airflow schedule.
 
-I built this project to explore real-time data engineering concepts including event streaming, data pipelines, analytics engineering, and workflow orchestration.
-
-## Overview
-
-The application collects live subway updates from the MTA GTFS-Realtime feed and processes them through a Kafka-based streaming pipeline.
-
-The system:
-
-- Ingests real-time train data from the MTA GTFS-Realtime API
-- Publishes events through Apache Kafka
-- Processes and stores train updates in PostgreSQL
-- Uses Redis for caching frequently accessed API responses
-- Transforms operational data into analytics models using dbt
-- Runs scheduled data workflows using Apache Airflow
-- Provides a frontend dashboard using Streamlit
-
-The goal was to build an end-to-end pipeline similar to what would be used in a production data platform.
+I built this project to get hands-on with real-time data engineering: event streaming, analytics engineering, data quality testing, and workflow orchestration.
 
 ---
 
@@ -30,243 +14,111 @@ cd mta-live-tracker
 docker compose up -d --build
 ```
 
+The first build takes a few minutes. After that, everything starts with `docker compose up -d` and stops with `docker compose down`.
+
 | Service | URL |
 |---|---|
 | Frontend (Streamlit) | http://localhost:8501 |
 | API docs (FastAPI) | http://localhost:8000/docs |
 | Airflow (admin / admin) | http://localhost:8080 |
 
-# Architecture
+---
+
+## Architecture
 
 ```text
-                 MTA GTFS-Realtime Feed
-                          |
-                          v
-                  Kafka Producer
-                          |
-                          v
-                    Apache Kafka
-                          |
-                          v
-                  Kafka Consumer
-                          |
-              +-----------+-----------+
-              |                       |
-              v                       v
-        PostgreSQL              Redis Cache
+              MTA GTFS-Realtime feeds (7 feed groups)
+                              |
+                              v
+                       Kafka Producer
+                              |
+                              v
+                        Apache Kafka
+                              |
+                              v
+                       Kafka Consumer
+                              |
+              +---------------+---------------+
+              |                               |
+              v                               v
+         Redis                       PostgreSQL
+  (latest arrivals per          (1-in-100 sample of updates
+   route and stop)               + pipeline metrics)
+              |                               |
+              v                               v
+         FastAPI  <---  Streamlit    dbt staging -> marts -> tests
+                                              ^
+                                              |
+                                  Airflow DAG (every 15 min)
+```
+
+---
+
+## Data Pipeline
+
+### Ingestion
+
+A Python producer polls the 7 MTA subway feed groups (1234567, ACE, BDFM, G, JZ, L, NQRW) every 30 seconds, decodes the GTFS-Realtime protobuf messages, and publishes each arrival to the `train-updates` Kafka topic. A failing or slow feed is skipped for that cycle instead of stopping the producer.
+
+### Processing
+
+The Kafka consumer reads each event and:
+
+- Keeps the next 5 upcoming arrivals for every route and stop, and writes them to Redis with a 2-minute expiry
+- Writes every 100th message to PostgreSQL (`train_updates`) for analytics
+- Records throughput every 60 seconds to PostgreSQL (`pipeline_metrics`)
+- Reconnects to PostgreSQL automatically if the connection drops
+
+---
+
+## Backend API
+
+The API is built with FastAPI and reads live data from Redis.
+
+| Endpoint | Description |
+|---|---|
+| `GET /arrivals?route=A&stop_id=A27N` | Upcoming arrivals for a route at a stop, with minutes away |
+| `GET /nearby_arrivals?lat=40.75&lon=-73.99&radius=1500` | Arrivals at all stations within a radius (meters), sorted by distance |
+
+Each `/arrivals` response includes `latency_ms` (total handler time) and `redis_latency_ms` (Redis read time).
+
+---
+
+## Analytics Engineering
+
+### dbt Models
+
+```text
+train_updates, pipeline_metrics   (raw, written by the consumer)
               |
               v
-       dbt Transformations
+staging (views)
+  stg_train_updates
+  stg_pipeline_metrics
               |
               v
-        Analytics Marts
-              |
-              v
-        Airflow DAG
-              |
-              v
-         dbt Tests
-
-
-FastAPI
-   |
-   v
-PostgreSQL + Redis
-
-
-Streamlit Dashboard
-   |
-   v
-FastAPI API
+marts (tables)
+  route_metrics              updates, trips, and stops per route
+  stop_metrics               updates and routes per stop
+  hourly_ingestion_metrics   messages, active routes, and active stops per hour
+  pipeline_health            consumer throughput over time
 ```
 
----
-
-# Data Pipeline
-
-## Data Ingestion
-
-The pipeline starts by consuming live subway updates from the MTA GTFS-Realtime feed.
-
-A Python producer:
-
-- Connects to the MTA feed
-- Parses incoming transit updates
-- Publishes train events to Kafka
-
-The Kafka consumer:
-
-- Reads events from Kafka topics
-- Processes train updates
-- Writes records into PostgreSQL and Redis
-
-This allows the application to handle continuously changing transit data in real time.
-
----
-
-# Backend API
-
-The backend is built using FastAPI.
-
-The API provides endpoints for retrieving subway arrival information.
-
-Features include:
-
-- Querying arrivals by route
-- Looking up nearby stations
-- Returning cached responses through Redis
-
-Example endpoints:
-
-```
-GET /arrivals
-GET /nearby_arrivals
-```
-
-Redis caching was added to reduce repeated database queries and improve response times.
-
----
-
-# Analytics Engineering
-
-## dbt Models
-
-I used dbt to transform raw operational data into analytics-ready datasets.
-
-The transformation workflow includes:
-
-```
-Raw Train Updates
-        |
-        v
-Staging Models
-        |
-        v
-Analytics Marts
-```
-
-dbt is responsible for:
-
-- Cleaning and standardizing raw data
-- Creating analytical models
-- Testing data quality before downstream use
-
-Implemented tests include:
-
-- Unique key validation
-- Required field checks
-- Accepted value validation
-- Pipeline freshness monitoring
-- Custom SQL data quality tests
-
----
-
-# Airflow Orchestration
-
-Apache Airflow is used to automate the analytics workflow.
-
-The Airflow DAG:
-
-1. Executes dbt transformations
-2. Runs dbt tests
-3. Validates that processed data meets quality expectations
-
-This allows the transformation workflow to run automatically instead of manually executing dbt commands.
-
----
-
-# Performance Metrics
-
-I added pipeline metrics to measure system performance.
-
-Current measurements:
-
-- Streaming throughput: approximately 25,000–30,000 messages/minute
-- Average API latency: approximately 0.0094 seconds
-
-These metrics help evaluate ingestion performance and API responsiveness.
-
----
-
-# Technology Stack
-
-## Streaming
-
-- Apache Kafka
-- Python
-
-## Backend
-
-- FastAPI
-- Redis
-
-## Database
-
-- PostgreSQL
-
-## Data Engineering
-
-- dbt
-- Apache Airflow
-- SQL
-
-## Frontend
-
-- Streamlit
-
-## Infrastructure
-
-- Docker
-- Docker Compose
-
----
-
-# Running the Application
-
-Start all services:
-
-```bash
-docker compose up -d
-```
-
-Services:
-
-Frontend:
-
-```
-http://localhost:8501
-```
-
-API:
-
-```
-http://localhost:8000
-```
-
-Airflow:
-
-```
-http://localhost:8080
-```
-
----
-
-# Data Quality Checks
-
-dbt tests can be run with:
-
-```bash
-dbt test
-```
-
-Current checks include:
-
-- Ensuring required fields are populated
-- Detecting duplicate records
-- Validating route values
-- Monitoring whether new train data is arriving
-
-Example freshness check:
+### Data Quality Tests
+
+11 dbt tests run after every model build:
+
+| Model | Test |
+|---|---|
+| `stg_train_updates` | `id` is unique and not null |
+| `stg_train_updates` | `route_id` and `trip_id` are not null |
+| `stg_train_updates` | `route_id` is a known subway route (accepted values, warns on new routes) |
+| `stg_train_updates` | Freshness: new data has arrived in the last 30 minutes (custom test) |
+| `stg_pipeline_metrics` | `id` is unique and not null |
+| `stg_pipeline_metrics` | `messages_processed` and `messages_per_second` are not null |
+| `stg_pipeline_metrics` | `messages_per_second` is never negative (`dbt_utils.expression_is_true`) |
+
+The custom freshness test fails if the pipeline stops receiving data:
 
 ```sql
 select
@@ -275,29 +127,65 @@ from {{ ref('stg_train_updates') }}
 having max(received_at) < now() - interval '30 minutes'
 ```
 
-This detects when the ingestion pipeline has stopped receiving new data.
+To run the models and tests by hand:
+
+```bash
+docker compose exec airflow-scheduler bash -c "cd /opt/airflow/mta_dbt && dbt build"
+```
 
 ---
 
-# Future Improvements
+## Airflow Orchestration
 
-Some improvements I would like to add:
+The `mta_dbt_pipeline` DAG runs every 15 minutes:
 
-- Deploy the application to the cloud
-- Add monitoring and alerting
+```text
+dbt_deps  ->  dbt_run  ->  dbt_test
+```
+
+1. `dbt_deps` installs dbt packages (dbt_utils)
+2. `dbt_run` builds the staging views and mart tables
+3. `dbt_test` runs all data quality tests
+
+Failed tasks retry once after 5 minutes.
+
+---
+
+## Performance
+
+- Streaming throughput: approximately 25,000–30,000 messages/minute through Kafka
+- `/arrivals` handler latency: 0.47 ms average over 50 requests
+
+---
+
+## Technology Stack
+
+| Area | Tools |
+|---|---|
+| Streaming | Apache Kafka, Python |
+| Storage | PostgreSQL, Redis |
+| Analytics engineering | dbt, dbt_utils, SQL |
+| Orchestration | Apache Airflow |
+| Backend | FastAPI |
+| Frontend | Streamlit |
+| Infrastructure | Docker, Docker Compose |
+
+---
+
+## Future Improvements
+
+- Add CI with GitHub Actions (linting, unit tests, dbt build)
+- Archive the stream to S3 as Parquet and query it with Athena
 - Add incremental dbt models
-- Build additional transit analytics dashboards
-- Add CI/CD automation
+- Add monitoring and alerting on pipeline failures
+- Deploy to the cloud
 
 ---
 
-# What I Learned
+## What I Learned
 
-This project helped me gain hands-on experience with:
-
-- Designing streaming data pipelines
-- Working with event-driven architectures
-- Building and testing analytics models
-- Orchestrating workflows with Airflow
-- Managing containerized applications
-- Building systems that process real-time data
+- Designing a streaming pipeline with Kafka producers and consumers
+- Separating a low-latency serving layer (Redis) from an analytics layer (PostgreSQL + dbt)
+- Building layered dbt models with automated data quality tests
+- Orchestrating dbt with Airflow and debugging containerized services
+- Making a multi-service Docker Compose stack start cleanly from a fresh clone
