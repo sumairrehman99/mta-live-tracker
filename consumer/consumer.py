@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 import os
 import time
+import psycopg2
 
 from app.station_lookup import get_stop_name
 from app.redis_client import redis_client
@@ -12,6 +13,14 @@ from app.postgres_client import create_tables, get_connection
 
 conn = get_connection()
 create_tables()
+
+def ensure_connection():
+    """Reconnect if Postgres dropped the connection (e.g. a restart)."""
+    global conn
+    if conn is None or conn.closed:
+        print("Reconnecting to Postgres...", flush=True)
+        conn = get_connection()
+    return conn
 
 
 consumer = Consumer({
@@ -38,75 +47,51 @@ def parse_time(value):
     return dt.astimezone(timezone.utc)
 
 
-def insert_train_update(
-    route_id,
-    stop_id,
-    stop_name,
-    trip_id,
-    arrival_time
-):
+def insert_train_update(route_id, stop_id, stop_name, trip_id, arrival_time):
+    db = ensure_connection()
     try:
-        with conn.cursor() as cur:
+        with db.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO train_updates
-                (
-                    route_id,
-                    stop_id,
-                    stop_name,
-                    trip_id,
-                    arrival_time
-                )
+                (route_id, stop_id, stop_name, trip_id, arrival_time)
                 VALUES (%s,%s,%s,%s,%s)
                 """,
-                (
-                    route_id,
-                    stop_id,
-                    stop_name,
-                    trip_id,
-                    arrival_time
-                )
+                (route_id, stop_id, stop_name, trip_id, arrival_time),
             )
+        db.commit()
+    
+    except psycopg2.Error as e:
+        print(f"Postgres train update error: {e}", flush=True)
+        
+        if not db.closed:
+            db.rollback()
 
-        conn.commit()
-
-    except Exception as e:
-        conn.rollback()
-        print(f"Postgres train update error: {e}")
 
 
-def insert_pipeline_metric(
-    messages_processed,
-    elapsed_seconds,
-    messages_per_second,
-    messages_per_minute
-):
+def insert_pipeline_metric(messages_processed, elapsed_seconds,
+                           messages_per_second, messages_per_minute):
+   
+    db = ensure_connection()
+   
     try:
-        with conn.cursor() as cur:
+        with db.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO pipeline_metrics
-                (
-                    messages_processed,
-                    elapsed_seconds,
-                    messages_per_second,
-                    messages_per_minute
-                )
+                (messages_processed, elapsed_seconds,
+                 messages_per_second, messages_per_minute)
                 VALUES (%s,%s,%s,%s)
                 """,
-                (
-                    messages_processed,
-                    elapsed_seconds,
-                    messages_per_second,
-                    messages_per_minute
-                )
+                (messages_processed, elapsed_seconds,
+                 messages_per_second, messages_per_minute),
             )
-
-        conn.commit()
-
-    except Exception as e:
-        conn.rollback()
-        print(f"Pipeline metrics error: {e}")
+        db.commit()
+   
+    except psycopg2.Error as e:
+        print(f"Pipeline metrics error: {e}", flush=True)
+        if not db.closed:
+            db.rollback()
 
 
 print("Listening and writing to Redis...", flush=True)

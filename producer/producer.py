@@ -1,7 +1,6 @@
 import os
 import time
 import json
-from datetime import datetime
 from confluent_kafka import Producer
 
 from app.mta_client import get_feed, FEEDS
@@ -28,10 +27,13 @@ producer = create_producer()
 
 
 def send_arrivals():
-
     for feed_name, url in FEEDS.items():
-        feed = get_feed(url=url)
-        arrivals = extract_arrivals(feed)
+        try:
+            feed = get_feed(url=url)
+            arrivals = extract_arrivals(feed)
+        except Exception as e:
+            print(f"{feed_name} feed failed, skipping: {e}", flush=True)
+            continue
 
         for arrival in arrivals:
             producer.produce(
@@ -39,10 +41,10 @@ def send_arrivals():
                 key=arrival["stop_id"],
                 value=json.dumps(arrival),
             )
-            
-            print(f'{feed_name} feed sent')
+            producer.poll(0)
 
         producer.flush()
+        print(f"{feed_name}: sent {len(arrivals)} arrivals", flush=True)
        
 
 
