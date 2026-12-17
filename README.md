@@ -22,6 +22,20 @@ The goal was to build an end-to-end pipeline similar to what would be used in a 
 
 ---
 
+## Quickstart
+
+```bash
+git clone https://github.com/sumairrehman99/mta-live-tracker.git
+cd mta-live-tracker
+docker compose up -d --build
+```
+
+| Service | URL |
+|---|---|
+| Frontend (Streamlit) | http://localhost:8501 |
+| API docs (FastAPI) | http://localhost:8000/docs |
+| Airflow (admin / admin) | http://localhost:8080 |
+
 # Architecture
 
 ```text
