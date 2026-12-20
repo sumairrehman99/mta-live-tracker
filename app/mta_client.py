@@ -13,7 +13,7 @@ FEEDS = {
 }
 
 def get_feed(url):
-    r = requests.get(url)
+    r = requests.get(url, timeout=10)
     r.raise_for_status()
 
     feed = gtfs_realtime_pb2.FeedMessage()

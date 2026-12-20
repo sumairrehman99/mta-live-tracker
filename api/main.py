@@ -32,34 +32,28 @@ def get_arrivals(route: str, stop_id: str):
     start_time = time.perf_counter()
     key = f"arrivals:{route}:{stop_id}"
 
-    redis_start_time = time.perf_counter()
+    redis_start = time.perf_counter()
     data = redis_client.get(key)
-    redis_end_time = (time.perf_counter() - redis_start_time)
-    redis_elapsed_time = redis_end_time - redis_start_time
+    redis_ms = (time.perf_counter() - redis_start) * 1000
 
     if data is None:
         return {"message": "No arrivals found"}
-    
 
     data = json.loads(data)
 
     arrivals = []
-
     for arrival in data["arrivals"]:
         minutes_away = calculate_minutes_away(arrival["arrival_time"])
-
         if minutes_away < 0:
             continue
-
         arrival["minutes_away"] = minutes_away
         arrivals.append(arrival)
 
     data["arrivals"] = sorted(arrivals, key=lambda x: x["minutes_away"])
 
-    elapsed = (time.perf_counter() - start_time)
-
-    data['latency/ms'] = round(elapsed, 2)
-    data['redis_latency/ms'] = round(redis_elapsed_time, 2)
+    total_ms = (time.perf_counter() - start_time) * 1000
+    data["latency_ms"] = round(total_ms, 2)
+    data["redis_latency_ms"] = round(redis_ms, 2)
 
     return data
 
@@ -73,7 +67,7 @@ def get_nearby_arrivals(lat: float, lon: float, radius: int = 1500):
     for stop in nearby_stops:
         stop_id = stop["stop_id"]
 
-        keys = redis_client.keys(f"arrivals:*:{stop_id}")
+        keys = redis_client.scan_iter(match=f"arrivals:*:{stop_id}")
 
         for key in keys:
             redis_value = redis_client.get(key)
@@ -108,8 +102,3 @@ def get_nearby_arrivals(lat: float, lon: float, radius: int = 1500):
         )
     }
 
-
-@app.get("/debug/keys")
-def debug_keys():
-    keys = redis_client.keys("arrivals:*")
-    return {"keys": keys}
