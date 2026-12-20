@@ -14,8 +14,8 @@ from app.postgres_client import create_tables, get_connection
 conn = get_connection()
 create_tables()
 
+# Reconnect if Postgres dropped the connection (e.g. after a restart)
 def ensure_connection():
-    """Reconnect if Postgres dropped the connection (e.g. a restart)."""
     global conn
     if conn is None or conn.closed:
         print("Reconnecting to Postgres...", flush=True)
