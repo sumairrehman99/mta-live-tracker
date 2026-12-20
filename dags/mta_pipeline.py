@@ -20,7 +20,7 @@ with DAG(
     catchup=False,
 ) as dag:
 
-    # Installs packages from packages.yml (dbt_utils). Needed in a fresh container.
+   
     dbt_deps = BashOperator(
         task_id="dbt_deps",
         bash_command=f"cd {DBT_DIR} && dbt deps",
