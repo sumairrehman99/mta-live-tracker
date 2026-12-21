@@ -15,3 +15,6 @@ metrics.csv
 *venv*airflow_logs/
 airflow_logs/
 mta_dbt/dbt_packages/
+infra/.terraform/
+*.tfstate
+*.tfstate.*
