@@ -150,6 +150,22 @@ dbt_deps  ->  dbt_run  ->  dbt_test
 Failed tasks retry once after 5 minutes.
 
 ---
+## Data Lake Archive (S3 + Athena)
+
+PostgreSQL keeps a 1-in-100 sample for dbt, so a separate archiver keeps every message:
+
+```text
+Kafka ──► archiver ──► S3: arrivals/dt=YYYY-MM-DD/hour=HH/*.parquet ──► Athena
+```
+
+- The archiver is its own Kafka consumer group, so it receives the full stream without affecting the main consumer
+- Every 5 minutes it writes a batch to S3 as Parquet, partitioned by date and hour (UTC)
+- Kafka offsets are committed only after a successful upload (at-least-once delivery)
+- Athena queries the files with partition projection, so new days are queryable automatically
+- AWS resources (buckets, a write-only IAM user, an Athena workgroup with a 1 GB per-query scan limit, and a 30-day lifecycle rule) are defined in Terraform in `infra/`
+
+Example queries are in `athena/queries.sql`.
+
 
 ## Performance
 
@@ -169,6 +185,7 @@ Failed tasks retry once after 5 minutes.
 | Backend | FastAPI |
 | Frontend | Streamlit |
 | Infrastructure | Docker, Docker Compose |
+| Cloud and data lake | AWS S3, Parquet, Athena, Terraform |
 
 ---
 
