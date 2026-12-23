@@ -66,3 +66,16 @@ def test_arrival_time_is_stored_as_utc_timestamp():
     # 09:10 in New York is 14:10 UTC
     assert df["arrival_time"].iloc[0].hour == 14
     assert str(df["arrival_time"].dt.tz) == "UTC"
+
+@mock_aws
+def test_write_batch_handles_times_with_and_without_decimals():
+    s3 = boto3.client("s3", region_name="us-east-1")
+    s3.create_bucket(Bucket="test-bucket")
+
+    rows = make_rows()
+    rows[0]["received_at"] = "2026-12-21T14:05:00.123000+00:00"
+
+    now = datetime(2026, 12, 21, 14, 5, tzinfo=timezone.utc)
+    key = write_batch(s3, "test-bucket", rows, now)
+
+    assert key.endswith(".parquet")

@@ -31,8 +31,8 @@ def build_key(now):
 def write_batch(s3, bucket, rows, now):
     df = pd.DataFrame(rows)[COLUMNS]
 
-    df["arrival_time"] = pd.to_datetime(df["arrival_time"], utc=True)
-    df["received_at"] = pd.to_datetime(df["received_at"], utc=True)
+    df["arrival_time"] = pd.to_datetime(df["arrival_time"], utc=True, format="ISO8601")
+    df["received_at"] = pd.to_datetime(df["received_at"], utc=True, format="ISO8601")
 
     buffer = io.BytesIO()
     df.to_parquet(
@@ -73,7 +73,8 @@ def main():
                     print(msg.error(), flush=True)
                 else:
                     arrival = json.loads(msg.value().decode("utf-8"))
-                    arrival["received_at"] = datetime.now(timezone.utc).isoformat()
+                    sent_at = msg.timestamp()[1] / 1000
+                    arrival["received_at"] = datetime.fromtimestamp(sent_at, timezone.utc).isoformat()
                     rows.append(arrival)
 
             time_to_flush = time.time() - last_flush >= FLUSH_SECONDS
