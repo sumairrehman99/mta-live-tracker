@@ -44,24 +44,25 @@ jobs:
           --health-timeout 5s
           --health-retries 10
   spark-test:
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v4
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
 
-    - uses: actions/setup-python@v5
-      with:
-        python-version: "3.11"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-    - uses: actions/setup-java@v4
-      with:
-        distribution: temurin
-        java-version: "17"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-    - name: Install dependencies
-      run: pip install "pyspark==3.5.8" pytest
+      - name: Install dependencies
+        run: pip install "pyspark==3.5.8" pytest
 
-    - name: Spark unit tests
-      run: pytest tests/test_spark_summary.py -v
+      - name: Spark unit tests
+        run: pytest tests/test_spark_summary.py -v
 
     env:
       DBT_PROFILES_DIR: ${{ github.workspace }}/ci
