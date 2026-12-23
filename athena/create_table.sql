@@ -27,3 +27,27 @@ TBLPROPERTIES (
 
     'storage.location.template' = 's3://sumair-mta-archive-2026/arrivals/dt=${dt}/hour=${hour}/'
 );
+
+
+CREATE EXTERNAL TABLE IF NOT EXISTS mta_archive.daily_route_summary (
+    route_id    string,
+    updates     bigint,
+    trips       bigint,
+    stops       bigint,
+    first_seen  timestamp,
+    last_seen   timestamp
+)
+PARTITIONED BY (
+    dt  string
+)
+STORED AS PARQUET
+LOCATION 's3://sumair-mta-archive-2026/summaries/daily_route_summary/'
+TBLPROPERTIES (
+    'projection.enabled' = 'true',
+    'projection.dt.type' = 'date',
+    'projection.dt.format' = 'yyyy-MM-dd',
+    'projection.dt.range' = '2026-12-21,NOW',
+    'projection.dt.interval' = '1',
+    'projection.dt.interval.unit' = 'DAYS',
+    'storage.location.template' = 's3://sumair-mta-archive-2026/summaries/daily_route_summary/dt=${dt}/'
+);
