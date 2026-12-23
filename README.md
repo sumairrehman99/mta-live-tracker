@@ -208,6 +208,7 @@ RUN_DATE=2026-12-22 docker compose run --rm spark-job
 | Frontend | Streamlit |
 | Infrastructure | Docker, Docker Compose |
 | Cloud and data lake | AWS S3, Parquet, Athena, Terraform |
+| Batch processing | Apache Spark (PySpark) |
 
 ---
 
