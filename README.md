@@ -166,6 +166,28 @@ Kafka ──► archiver ──► S3: arrivals/dt=YYYY-MM-DD/hour=HH/*.parquet 
 
 Example queries are in `athena/queries.sql`.
 
+## Batch Processing (Spark)
+
+A PySpark job turns each day of raw arrivals into a small summary per route:
+
+```text
+S3 arrivals/dt=.../hour=.../  ->  Spark  ->  S3 summaries/daily_route_summary/dt=.../  ->  Athena
+```
+
+- Reads only the requested day and calculates updates, distinct trips, distinct stops, and first/last seen per route
+- Writes one Parquet file per day, and rerunning a day replaces only that day
+- Runs in the official Apache Spark Docker image with its own AWS user, which can read the archive but only write to `summaries/`
+- Results were checked against the raw data in Athena
+
+Athena could handle this at the current size. I used Spark to keep the logic in tested Python, and to extend it to heavier jobs later.
+
+Run it for yesterday (UTC), or for a chosen day:
+
+```bash
+docker compose run --rm spark-job
+RUN_DATE=2026-12-22 docker compose run --rm spark-job
+```
+
 
 ## Performance
 
