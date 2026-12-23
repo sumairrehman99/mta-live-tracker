@@ -113,3 +113,38 @@ resource "aws_athena_workgroup" "mta" {
     }
   }
 }
+
+# User for the Spark job: reads the archive, writes to summaries/
+resource "aws_iam_user" "spark" {
+  name = "mta-spark"
+}
+
+resource "aws_iam_user_policy" "spark" {
+  name = "mta-spark-read-write"
+  user = aws_iam_user.spark.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.archive.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.archive.arn}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.archive.arn}/summaries/*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_access_key" "spark" {
+  user = aws_iam_user.spark.name
+}
