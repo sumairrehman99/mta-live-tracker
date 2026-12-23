@@ -10,3 +10,12 @@ output "archiver_secret_access_key" {
   value     = aws_iam_access_key.archiver.secret
   sensitive = true
 }
+
+output "spark_access_key_id" {
+  value = aws_iam_access_key.spark.id
+}
+
+output "spark_secret_access_key" {
+  value     = aws_iam_access_key.spark.secret
+  sensitive = true
+}
