@@ -53,44 +53,40 @@ def show_alerts(alerts):
                 st.write(alert["details"])
 
 
-st.subheader("Service Alerts")
+with st.expander("Service Alerts"):
+    alert_route = st.selectbox(
+        "Line",
+        cached_routes(),
+        index=None,
+        placeholder="All lines",
+        key="alert_route",
+    )
 
-alert_route = st.selectbox(
-    "Line",
-    cached_routes(),
-    index=None,
-    placeholder="All lines",
-    key="alert_route",
-)
+    try:
+        alerts = cached_alerts()
+    except requests.RequestException:
+        alerts = None
+        st.warning("Service alerts are unavailable right now.")
 
-try:
-    alerts = cached_alerts()
-except requests.RequestException:
-    alerts = None
-    st.warning("Service alerts are unavailable right now.")
+    if alerts is not None:
+        if alert_route:
+            # Express trains such as the 6X share alerts with their main line
+            main_route = alert_route.removesuffix("X")
+            alerts = [alert for alert in alerts if main_route in alert["routes"]]
 
-if alerts is not None:
-    if alert_route:
-        # Express trains such as the 6X share alerts with their main line
-        main_route = alert_route.removesuffix("X")
-        alerts = [alert for alert in alerts if main_route in alert["routes"]]
+        current = [alert for alert in alerts if alert["status"] == "current"]
+        upcoming = [alert for alert in alerts if alert["status"] == "upcoming"]
 
-    current = [alert for alert in alerts if alert["status"] == "current"]
-    upcoming = [alert for alert in alerts if alert["status"] == "upcoming"]
+        current_tab, upcoming_tab = st.tabs([
+            f"Now ({len(current)})",
+            f"Next 7 days ({len(upcoming)})",
+        ])
 
-    current_tab, upcoming_tab = st.tabs([
-        f"Now ({len(current)})",
-        f"Next 7 days ({len(upcoming)})",
-    ])
+        with current_tab:
+            show_alerts(current)
 
-    with current_tab:
-        show_alerts(current)
-
-    with upcoming_tab:
-        show_alerts(upcoming)
-
-
-st.divider()
+        with upcoming_tab:
+            show_alerts(upcoming)
 
 location = streamlit_geolocation()
 
@@ -156,7 +152,8 @@ def show_trip(trip):
 
     for leg in legs:
         stops = "1 stop" if leg["stops"] == 1 else f"{leg['stops']} stops"
-        st.write(f"Take the **{leg['route']}** from {leg['from']} to **{leg['to']}** ({stops})")
+        lines = " or ".join(leg["lines"])
+        st.write(f"Take the **{lines}** from {leg['from']} to **{leg['to']}** ({stops})")
 
     st.write(f"Walk {trip['walk_from_station']} min to your destination")
     st.caption("Based on the weekday daytime timetable, not live trains.")
