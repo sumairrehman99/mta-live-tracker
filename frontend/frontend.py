@@ -94,7 +94,93 @@ st.divider()
 
 location = streamlit_geolocation()
 
-st.divider()
+st.subheader("Plan a Trip")
+
+
+@st.cache_data(ttl=3600)
+def search_places(query):
+    response = requests.get(f"{API_URL}/places", params={"query": query}, timeout=15)
+    response.raise_for_status()
+    return response.json()["places"]
+
+
+@st.cache_data(ttl=3600)
+def cached_trip(start_lat, start_lon, end_lat, end_lon):
+    response = requests.get(
+        f"{API_URL}/trip",
+        params={
+            "start_lat": start_lat,
+            "start_lon": start_lon,
+            "end_lat": end_lat,
+            "end_lon": end_lon,
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def choose_place(label, key):
+    query = st.text_input(label, placeholder="Address or place name", key=f"{key}_query")
+
+    if not query:
+        return None
+
+    try:
+        places = search_places(query)
+    except requests.RequestException:
+        st.warning("Place search is unavailable right now.")
+        return None
+
+    if not places:
+        st.warning("Nothing found. Try adding a street or neighborhood.")
+        return None
+
+    return st.selectbox(
+        "Did you mean",
+        places,
+        format_func=lambda place: place["name"],
+        key=f"{key}_{query}",
+    )
+
+
+def show_trip(trip):
+    st.metric("Estimated time", f"{trip['minutes']} min")
+
+    if not trip["legs"]:
+        st.write("Walk the whole way. The subway is not faster, or is too far away.")
+        return
+
+    legs = trip["legs"]
+    st.write(f"Walk {trip['walk_to_station']} min to **{legs[0]['from']}**")
+
+    for leg in legs:
+        stops = "1 stop" if leg["stops"] == 1 else f"{leg['stops']} stops"
+        st.write(f"Take the **{leg['route']}** from {leg['from']} to **{leg['to']}** ({stops})")
+
+    st.write(f"Walk {trip['walk_from_station']} min to your destination")
+    st.caption("Based on the weekday daytime timetable, not live trains.")
+
+
+use_my_location = st.checkbox("Start from my location")
+start = None
+
+if use_my_location:
+    if location and location["latitude"] is not None:
+        start = {"lat": location["latitude"], "lon": location["longitude"]}
+    else:
+        st.info("Click the location button above first.")
+else:
+    start = choose_place("From", "start")
+
+end = choose_place("To", "end")
+
+if start and end:
+    try:
+        trip = cached_trip(start["lat"], start["lon"], end["lat"], end["lon"])
+        show_trip(trip)
+    except requests.RequestException:
+        st.warning("Could not plan this trip right now.")
 
 st.subheader("Nearby Arrivals")
 

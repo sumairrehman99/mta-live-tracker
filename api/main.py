@@ -9,6 +9,10 @@ from fastapi import FastAPI, HTTPException
 from app.alerts import get_alerts
 from app.redis_client import redis_client
 from app.station_lookup import get_nearby_stops
+from app.places import PlaceSearchError, find_places, find_stations
+from app.trips import plan_trip
+
+
 app = FastAPI()
 
 ny_tz = pytz.timezone("America/New_York")
@@ -119,3 +123,20 @@ def get_service_alerts(route: str = None):
         alerts = [alert for alert in alerts if route in alert["routes"]]
 
     return {"alerts": alerts}
+
+
+@app.get("/places")
+def get_places(query: str):
+    try:
+        return {"places": find_places(query)}
+    except PlaceSearchError:
+        raise HTTPException(status_code=502, detail="Place search is unavailable")
+
+
+@app.get("/stations")
+def get_stations(lat: float, lon: float):
+    return {"stations": find_stations(lat, lon)}
+
+@app.get("/trip")
+def get_trip(start_lat: float, start_lon: float, end_lat: float, end_lon: float):
+    return plan_trip((start_lat, start_lon), (end_lat, end_lon))
