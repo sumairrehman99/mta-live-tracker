@@ -2,6 +2,7 @@ import os
 import requests
 import streamlit as st
 from streamlit_geolocation import streamlit_geolocation
+from datetime import datetime
 
 from app.station_lookup import get_stops_for_route, get_all_routes
 
@@ -22,6 +23,74 @@ def cached_routes():
 def cached_stops_for_route(route):
     return get_stops_for_route(route)
 
+
+@st.cache_data(ttl=60)
+def cached_alerts():
+    response = requests.get(f"{API_URL}/alerts", timeout=15)
+    response.raise_for_status()
+    return response.json()["alerts"]
+
+
+def format_alert_time(value):
+    return datetime.fromisoformat(value).strftime("%a %b %-d, %-I:%M %p")
+
+
+def show_alerts(alerts):
+    if not alerts:
+        st.info("No alerts.")
+        return
+
+    for alert in alerts:
+        with st.expander(alert["title"]):
+            st.caption("Planned work" if alert["planned"] else "Service disruption")
+            if alert["starts"]:
+                st.write(f"**Starts:** {format_alert_time(alert['starts'])}")
+
+            if alert["ends"]:
+                st.write(f"**Ends:** {format_alert_time(alert['ends'])}")
+
+            if alert["details"]:
+                st.write(alert["details"])
+
+
+st.subheader("Service Alerts")
+
+alert_route = st.selectbox(
+    "Line",
+    cached_routes(),
+    index=None,
+    placeholder="All lines",
+    key="alert_route",
+)
+
+try:
+    alerts = cached_alerts()
+except requests.RequestException:
+    alerts = None
+    st.warning("Service alerts are unavailable right now.")
+
+if alerts is not None:
+    if alert_route:
+        # Express trains such as the 6X share alerts with their main line
+        main_route = alert_route.removesuffix("X")
+        alerts = [alert for alert in alerts if main_route in alert["routes"]]
+
+    current = [alert for alert in alerts if alert["status"] == "current"]
+    upcoming = [alert for alert in alerts if alert["status"] == "upcoming"]
+
+    current_tab, upcoming_tab = st.tabs([
+        f"Now ({len(current)})",
+        f"Next 7 days ({len(upcoming)})",
+    ])
+
+    with current_tab:
+        show_alerts(current)
+
+    with upcoming_tab:
+        show_alerts(upcoming)
+
+
+st.divider()
 
 location = streamlit_geolocation()
 

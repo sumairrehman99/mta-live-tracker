@@ -1,11 +1,14 @@
-from fastapi import FastAPI
 import json
-from app.station_lookup import get_nearby_stops
-from app.redis_client import redis_client
-from datetime import datetime
-import pytz
 import time
+from datetime import datetime
 
+import pytz
+import requests
+from fastapi import FastAPI, HTTPException
+
+from app.alerts import get_alerts
+from app.redis_client import redis_client
+from app.station_lookup import get_nearby_stops
 app = FastAPI()
 
 ny_tz = pytz.timezone("America/New_York")
@@ -102,3 +105,17 @@ def get_nearby_arrivals(lat: float, lon: float, radius: int = 1500):
         )
     }
 
+
+@app.get("/alerts")
+def get_service_alerts(route: str = None):
+    try:
+        alerts = get_alerts()
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="Could not reach the MTA alerts feed")
+
+    if route:
+        # Express trains such as the 6X share alerts with their main line
+        route = route.removesuffix("X")
+        alerts = [alert for alert in alerts if route in alert["routes"]]
+
+    return {"alerts": alerts}
