@@ -137,6 +137,25 @@ services:
     volumes:
       - .:/app
 
+  spark-job:
+    image: spark:3.5.8-java17-python3
+    profiles: ["spark"]
+    user: root
+    command: >
+      /opt/spark/bin/spark-submit
+      --driver-memory 2g
+      --packages org.apache.hadoop:hadoop-aws:3.3.4
+      --conf spark.jars.ivy=/tmp/.ivy2
+      /app/spark/${SPARK_JOB:-daily_route_summary}.py
+    environment:
+      ARCHIVE_BUCKET: ${ARCHIVE_BUCKET}
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${SPARK_AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${SPARK_AWS_SECRET_ACCESS_KEY}
+      RUN_DATE: ${RUN_DATE:-}
+    volumes:
+      - ./spark:/app/spark:ro
+
   airflow-init:
     build:
       context: .
