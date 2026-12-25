@@ -5,6 +5,7 @@ from streamlit_geolocation import streamlit_geolocation
 from datetime import datetime
 
 from app.station_lookup import get_stops_for_route, get_all_routes
+from streamlit_searchbox import st_searchbox
 
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
@@ -53,48 +54,131 @@ def show_alerts(alerts):
                 st.write(alert["details"])
 
 
-st.subheader("Service Alerts")
+with st.expander("Service Alerts"):
+    alert_route = st.selectbox(
+        "Line",
+        cached_routes(),
+        index=None,
+        placeholder="All lines",
+        key="alert_route",
+    )
 
-alert_route = st.selectbox(
-    "Line",
-    cached_routes(),
-    index=None,
-    placeholder="All lines",
-    key="alert_route",
-)
+    try:
+        alerts = cached_alerts()
+    except requests.RequestException:
+        alerts = None
+        st.warning("Service alerts are unavailable right now.")
 
-try:
-    alerts = cached_alerts()
-except requests.RequestException:
-    alerts = None
-    st.warning("Service alerts are unavailable right now.")
+    if alerts is not None:
+        if alert_route:
+            # Express trains such as the 6X share alerts with their main line
+            main_route = alert_route.removesuffix("X")
+            alerts = [alert for alert in alerts if main_route in alert["routes"]]
 
-if alerts is not None:
-    if alert_route:
-        # Express trains such as the 6X share alerts with their main line
-        main_route = alert_route.removesuffix("X")
-        alerts = [alert for alert in alerts if main_route in alert["routes"]]
+        current = [alert for alert in alerts if alert["status"] == "current"]
+        upcoming = [alert for alert in alerts if alert["status"] == "upcoming"]
 
-    current = [alert for alert in alerts if alert["status"] == "current"]
-    upcoming = [alert for alert in alerts if alert["status"] == "upcoming"]
+        current_tab, upcoming_tab = st.tabs([
+            f"Now ({len(current)})",
+            f"Next 7 days ({len(upcoming)})",
+        ])
 
-    current_tab, upcoming_tab = st.tabs([
-        f"Now ({len(current)})",
-        f"Next 7 days ({len(upcoming)})",
-    ])
+        with current_tab:
+            show_alerts(current)
 
-    with current_tab:
-        show_alerts(current)
-
-    with upcoming_tab:
-        show_alerts(upcoming)
-
-
-st.divider()
+        with upcoming_tab:
+            show_alerts(upcoming)
 
 location = streamlit_geolocation()
 
-st.divider()
+st.subheader("Plan a Trip")
+
+
+@st.cache_data(ttl=3600)
+def search_places(query):
+    response = requests.get(f"{API_URL}/places", params={"query": query}, timeout=15)
+    response.raise_for_status()
+    return response.json()["places"]
+
+
+@st.cache_data(ttl=3600)
+def cached_trip(start_lat, start_lon, end_lat, end_lon):
+    response = requests.get(
+        f"{API_URL}/trip",
+        params={
+            "start_lat": start_lat,
+            "start_lon": start_lon,
+            "end_lat": end_lat,
+            "end_lon": end_lon,
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def suggest_places(query):
+    if len(query.strip()) < 3:
+        return []
+
+    try:
+        places = search_places(query)
+    except requests.RequestException:
+        return []
+
+    # The first part is shown in the list, the second is returned when picked
+    return [(place["name"], place) for place in places]
+
+
+def choose_place(label, key):
+    return st_searchbox(
+        suggest_places,
+        label=label,
+        placeholder="Start typing an address or place",
+        debounce=300,
+        edit_after_submit="option",
+        key=f"{key}_search",
+    )
+
+
+def show_trip(trip):
+    st.metric("Estimated time", f"{trip['minutes']} min")
+
+    if not trip["legs"]:
+        st.write("Walk the whole way. The subway is not faster, or is too far away.")
+        return
+
+    legs = trip["legs"]
+    st.write(f"Walk {trip['walk_to_station']} min to **{legs[0]['from']}**")
+
+    for leg in legs:
+        stops = "1 stop" if leg["stops"] == 1 else f"{leg['stops']} stops"
+        lines = " or ".join(leg["lines"])
+        st.write(f"Take the **{lines}** from {leg['from']} to **{leg['to']}** ({stops})")
+
+    st.write(f"Walk {trip['walk_from_station']} min to your destination")
+    st.caption("Based on the weekday daytime timetable, not live trains.")
+
+
+use_my_location = st.checkbox("Start from my location")
+start = None
+
+if use_my_location:
+    if location and location["latitude"] is not None:
+        start = {"lat": location["latitude"], "lon": location["longitude"]}
+    else:
+        st.info("Click the location button above first.")
+else:
+    start = choose_place("From", "start")
+
+end = choose_place("To", "end")
+
+if start and end:
+    try:
+        trip = cached_trip(start["lat"], start["lon"], end["lat"], end["lon"])
+        show_trip(trip)
+    except requests.RequestException:
+        st.warning("Could not plan this trip right now.")
 
 st.subheader("Nearby Arrivals")
 
