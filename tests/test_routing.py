@@ -21,7 +21,9 @@ def test_stays_on_one_train_when_changing_is_slower():
     result = find_route(make_graph(), "A", "C")
 
     assert result["minutes"] == 14
-    assert result["legs"] == [{"route": "1", "from": "A", "to": "C", "stops": 2}]
+    assert len(result["legs"]) == 1
+    assert result["legs"][0]["route"] == "1"
+    assert result["legs"][0]["stations"] == ["A", "B", "C"]
 
 
 def test_changes_trains_when_needed():

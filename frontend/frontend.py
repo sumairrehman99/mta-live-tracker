@@ -1,11 +1,12 @@
 import os
+from datetime import datetime
+
 import requests
 import streamlit as st
 from streamlit_geolocation import streamlit_geolocation
-from datetime import datetime
-
-from app.station_lookup import get_stops_for_route, get_all_routes
 from streamlit_searchbox import st_searchbox
+
+from app.station_lookup import get_all_routes, get_stops_for_route
 
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
@@ -44,6 +45,7 @@ def show_alerts(alerts):
     for alert in alerts:
         with st.expander(alert["title"]):
             st.caption("Planned work" if alert["planned"] else "Service disruption")
+
             if alert["starts"]:
                 st.write(f"**Starts:** {format_alert_time(alert['starts'])}")
 
@@ -88,6 +90,7 @@ with st.expander("Service Alerts"):
 
         with upcoming_tab:
             show_alerts(upcoming)
+
 
 location = streamlit_geolocation()
 
@@ -142,11 +145,14 @@ def choose_place(label, key):
 
 
 def show_trip(trip):
-    st.metric("Estimated time", f"{trip['minutes']} min")
-
     if not trip["legs"]:
+        st.metric("Walking time", f"{trip['minutes']} min")
         st.write("Walk the whole way. The subway is not faster, or is too far away.")
         return
+
+    usual, safe = st.columns(2)
+    usual.metric("Usually", f"{trip['usual_minutes']} min")
+    safe.metric("To be on time 9 times out of 10", f"{trip['safe_minutes']} min")
 
     legs = trip["legs"]
     st.write(f"Walk {trip['walk_to_station']} min to **{legs[0]['from']}**")
@@ -157,7 +163,13 @@ def show_trip(trip):
         st.write(f"Take the **{lines}** from {leg['from']} to **{leg['to']}** ({stops})")
 
     st.write(f"Walk {trip['walk_from_station']} min to your destination")
-    st.caption("Based on the weekday daytime timetable, not live trains.")
+
+    risky = legs[trip["riskiest_leg"]]
+    st.info(f"Least predictable part: waiting for the {' or '.join(risky['lines'])} at {risky['from']}")
+
+    st.caption(
+        f"Based on {trip['days_of_data']} days of real trains, weekdays from 7 am to 9 pm."
+    )
 
 
 use_my_location = st.checkbox("Start from my location")
@@ -179,46 +191,6 @@ if start and end:
         show_trip(trip)
     except requests.RequestException:
         st.warning("Could not plan this trip right now.")
-
-st.subheader("Nearby Arrivals")
-
-if st.button("Get Nearby Arrivals"):
-    if (
-        not location
-        or location["latitude"] is None
-        or location["longitude"] is None
-    ):
-        st.warning("Click the location button and allow location access.")
-        st.stop()
-
-    response = requests.get(
-        f"{API_URL}/nearby_arrivals",
-        params={
-            "lat": location["latitude"],
-            "lon": location["longitude"],
-        },
-    )
-
-    if response.status_code != 200:
-        st.error(f"API error: {response.status_code}")
-        st.code(response.text)
-        st.stop()
-
-    data = response.json()
-    arrivals = data.get("arrivals", [])
-
-    if not arrivals:
-        st.warning("No nearby arrivals found yet.")
-        st.stop()
-
-    for arrival in arrivals[:10]:
-        st.write(
-            f"{arrival['route_id']} train — "
-            f"{arrival['direction']} — "
-            f"{arrival['stop_name']} — "
-            f"{arrival['minutes_away']} min — "
-            f"{arrival['distance']}m away"
-        )
 
 
 st.divider()
@@ -272,6 +244,7 @@ if route and direction:
                     "route": route,
                     "stop_id": required_stop_id,
                 },
+                timeout=15,
             )
 
             if response.status_code != 200:
@@ -292,7 +265,7 @@ if route and direction:
                 st.stop()
 
             st.subheader(
-                f"{data['route_id']} train — {data.get('stop_name', stop_name)}"
+                f"{data['route_id']} train: {data.get('stop_name', stop_name)}"
             )
 
             for arrival in arrivals:
@@ -300,6 +273,3 @@ if route and direction:
                     label=data.get("stop_name", stop_name),
                     value=f"{arrival['minutes_away']} min",
                 )
-            
-            
-                    
