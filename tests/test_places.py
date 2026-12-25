@@ -1,4 +1,3 @@
-from app.places import find_stations, get_walking_minutes
 from app.places import find_places, find_stations, get_walking_minutes, parse_places
 
 
