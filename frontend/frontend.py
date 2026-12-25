@@ -5,6 +5,7 @@ from streamlit_geolocation import streamlit_geolocation
 from datetime import datetime
 
 from app.station_lookup import get_stops_for_route, get_all_routes
+from streamlit_searchbox import st_searchbox
 
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
@@ -116,27 +117,27 @@ def cached_trip(start_lat, start_lon, end_lat, end_lon):
     return response.json()
 
 
-def choose_place(label, key):
-    query = st.text_input(label, placeholder="Address or place name", key=f"{key}_query")
-
-    if not query:
-        return None
+def suggest_places(query):
+    if len(query.strip()) < 3:
+        return []
 
     try:
         places = search_places(query)
     except requests.RequestException:
-        st.warning("Place search is unavailable right now.")
-        return None
+        return []
 
-    if not places:
-        st.warning("Nothing found. Try adding a street or neighborhood.")
-        return None
+    # The first part is shown in the list, the second is returned when picked
+    return [(place["name"], place) for place in places]
 
-    return st.selectbox(
-        "Did you mean",
-        places,
-        format_func=lambda place: place["name"],
-        key=f"{key}_{query}",
+
+def choose_place(label, key):
+    return st_searchbox(
+        suggest_places,
+        label=label,
+        placeholder="Start typing an address or place",
+        debounce=300,
+        edit_after_submit="option",
+        key=f"{key}_search",
     )
 
 
