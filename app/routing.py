@@ -58,12 +58,14 @@ def build_legs(previous, state):
         if route == old_route:
             legs[-1]["to"] = next_station
             legs[-1]["stops"] += 1
+            legs[-1]["stations"].append(next_station)
         else:
             legs.append({
                 "route": route,
                 "from": station,
                 "to": next_station,
                 "stops": 1,
+                "stations": [station, next_station],
             })
 
     return legs
