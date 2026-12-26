@@ -185,6 +185,8 @@ else:
 
 end = choose_place("To", "end")
 
+st.caption("Place search: NYC GeoSearch and © OpenStreetMap contributors")
+
 if start and end:
     try:
         trip = cached_trip(start["lat"], start["lon"], end["lat"], end["lon"])
