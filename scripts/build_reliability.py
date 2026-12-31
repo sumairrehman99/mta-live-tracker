@@ -6,6 +6,8 @@ import boto3
 import numpy as np
 import pandas as pd
 
+from app.periods import NAMES, NEW_YORK, get_period
+
 
 BUCKET = os.getenv("ARCHIVE_BUCKET")
 
@@ -33,16 +35,17 @@ def load_table(name):
                 continue
 
             body = s3.get_object(Bucket=BUCKET, Key=item["Key"])["Body"].read()
-            table = pd.read_parquet(io.BytesIO(body))
-            # The day is in the folder name, such as dt=2026-12-23
-            table["dt"] = item["Key"].split("dt=")[1][:10]
-            tables.append(table)
+            tables.append(pd.read_parquet(io.BytesIO(body)))
 
-    rows = pd.concat(tables)
+    return add_period(pd.concat(tables))
 
-    # Weekdays from 7 am to 9 pm, the same hours the trip planner uses
-    weekday = pd.to_datetime(rows["dt"]).dt.dayofweek < 5
-    return rows[weekday & rows["ny_hour"].between(7, 20)]
+
+def add_period(rows):
+    # The files use UTC, but the subway runs on New York time
+    hours = pd.to_datetime(rows["arrived_at"], utc=True).dt.tz_convert(NEW_YORK).dt.floor("h")
+    periods = {hour: get_period(hour) for hour in hours.unique()}
+
+    return rows.assign(day=hours.dt.strftime("%Y-%m-%d"), period=hours.map(periods))
 
 
 def get_percentiles(seconds):
@@ -77,18 +80,27 @@ def main():
     rides = load_table("ride_times")
     gaps = load_table("wait_times")
 
-    reliability = {
-        "days": sorted(rides["dt"].unique()),
-        "rides": summarize(rides, "seconds"),
-        "waits": summarize(gaps, "gap_seconds", sample_waits),
-    }
+    reliability = {}
+
+    for period in NAMES:
+        period_rides = rides[rides["period"] == period]
+        period_gaps = gaps[gaps["period"] == period]
+
+        reliability[period] = {
+            "days": sorted(period_rides["day"].unique()),
+            "rides": summarize(period_rides, "seconds"),
+            "waits": summarize(period_gaps, "gap_seconds", sample_waits),
+        }
 
     with open("data/reliability.json", "w") as f:
         json.dump(reliability, f)
 
-    print(f"Days: {', '.join(reliability['days'])}", flush=True)
-    print(f"Rides: {len(reliability['rides'])}", flush=True)
-    print(f"Waits: {len(reliability['waits'])}", flush=True)
+    for period, data in reliability.items():
+        print(
+            f"{period}: {len(data['days'])} days, "
+            f"{len(data['rides'])} rides, {len(data['waits'])} waits",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

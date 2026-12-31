@@ -6,8 +6,8 @@ import numpy as np
 TRIPS = 1000
 PERCENTILES = np.arange(0, 101, 5)
 
-# Used until there is enough real data for a line: anywhere from 0 to 8 minutes
-DEFAULT_WAITS = PERCENTILES * 8 / 100
+# Used when the timetable has no average wait for a line
+DEFAULT_WAIT = 4
 
 
 def load_reliability():
@@ -20,15 +20,24 @@ def draw(rng, times):
     return np.interp(rng.random(TRIPS) * 100, PERCENTILES, times)
 
 
+def get_waits(reliability, option):
+    first, second = option["stations"][:2]
+    real_waits = reliability["waits"].get(f"{option['route']}|{first}|{second}")
+
+    if real_waits:
+        return real_waits
+
+    # Without real data, spread the wait evenly around the timetable's average
+    return PERCENTILES / 100 * 2 * option.get("wait", DEFAULT_WAIT)
+
+
 def simulate_leg(rng, reliability, options):
     waits = []
     rides = []
 
     for option in options:
         route = option["route"]
-        first, second = option["stations"][:2]
-        waits.append(draw(rng, reliability["waits"].get(f"{route}|{first}|{second}", DEFAULT_WAITS)))
-
+        waits.append(draw(rng, get_waits(reliability, option)))
         ride = np.zeros(TRIPS)
 
         for start, end, minutes in option["rides"]:

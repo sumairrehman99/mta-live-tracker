@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 import streamlit as st
@@ -7,6 +7,7 @@ from streamlit_geolocation import streamlit_geolocation
 from streamlit_searchbox import st_searchbox
 
 from app.station_lookup import get_all_routes, get_stops_for_route
+from app.periods import NAMES, NEW_YORK, get_period
 
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
@@ -105,7 +106,7 @@ def search_places(query):
 
 
 @st.cache_data(ttl=3600)
-def cached_trip(start_lat, start_lon, end_lat, end_lon):
+def cached_trip(start_lat, start_lon, end_lat, end_lon, period):
     response = requests.get(
         f"{API_URL}/trip",
         params={
@@ -113,6 +114,7 @@ def cached_trip(start_lat, start_lon, end_lat, end_lon):
             "start_lon": start_lon,
             "end_lat": end_lat,
             "end_lon": end_lon,
+            "period": period,
         },
         timeout=30,
     )
@@ -143,8 +145,37 @@ def choose_place(label, key):
         key=f"{key}_search",
     )
 
+# Redraw just this part every 30 seconds, so the times stay fresh
+@st.fragment(run_every=30)
+def show_departures(platforms, walking_minutes):
+    try:
+        response = requests.get(
+            f"{API_URL}/departures",
+            params={"platforms": ",".join(platforms)},
+            timeout=15,
+        )
+        response.raise_for_status()
+    except requests.RequestException:
+        st.warning("Live trains are unavailable right now.")
+        return
 
-def show_trip(trip):
+    trains = [
+        train for train in response.json()["departures"]
+        if train["minutes_away"] >= walking_minutes
+    ]
+
+    if not trains:
+        st.write("No live trains you can catch right now.")
+        return
+
+    times = ", ".join(
+        f"**{train['route'].removesuffix('X')}** in {train['minutes_away']} min"
+        for train in trains[:4]
+    )
+    st.write(f"Next trains you can catch: {times}")
+
+
+def show_trip(trip, arrival, period):
     if not trip["legs"]:
         st.metric("Walking time", f"{trip['minutes']} min")
         st.write("Walk the whole way. The subway is not faster, or is too far away.")
@@ -154,8 +185,16 @@ def show_trip(trip):
     usual.metric("Usually", f"{trip['usual_minutes']} min")
     safe.metric("To be on time 9 times out of 10", f"{trip['safe_minutes']} min")
 
+    if arrival:
+        leave = arrival - timedelta(minutes=trip["safe_minutes"])
+        st.success(f"Leave by **{leave:%a %-I:%M %p}** to arrive by {arrival:%-I:%M %p}")
+
     legs = trip["legs"]
     st.write(f"Walk {trip['walk_to_station']} min to **{legs[0]['from']}**")
+
+    # Live trains only help someone who is leaving now
+    if not arrival:
+        show_departures(trip["platforms"], trip["walk_to_station"])
 
     for leg in legs:
         stops = "1 stop" if leg["stops"] == 1 else f"{leg['stops']} stops"
@@ -167,9 +206,9 @@ def show_trip(trip):
     risky = legs[trip["riskiest_leg"]]
     st.info(f"Least predictable part: waiting for the {' or '.join(risky['lines'])} at {risky['from']}")
 
-    st.caption(
-        f"Based on {trip['days_of_data']} days of real trains, weekdays from 7 am to 9 pm."
-    )
+    days = trip["days_of_data"]
+    source = f"Days of real trains: {days}" if days else "Timetable only, no real trains yet"
+    st.caption(f"{NAMES[period].capitalize()} service. {source}.")
 
 
 use_my_location = st.checkbox("Start from my location")
@@ -184,13 +223,25 @@ else:
     start = choose_place("From", "start")
 
 end = choose_place("To", "end")
-
+arrive_by = st.time_input("Arrive by (optional)", value=None, step=300)
 st.caption("Place search: NYC GeoSearch and © OpenStreetMap contributors")
+
+now = datetime.now(NEW_YORK)
+arrival = None
+
+if arrive_by:
+    arrival = datetime.combine(now.date(), arrive_by, tzinfo=NEW_YORK)
+
+    # A time that has already passed means tomorrow
+    if arrival < now:
+        arrival += timedelta(days=1)
+
+period = get_period(arrival or now)
 
 if start and end:
     try:
-        trip = cached_trip(start["lat"], start["lon"], end["lat"], end["lon"])
-        show_trip(trip)
+        trip = cached_trip(start["lat"], start["lon"], end["lat"], end["lon"], period)
+        show_trip(trip, arrival, period)
     except requests.RequestException:
         st.warning("Could not plan this trip right now.")
 

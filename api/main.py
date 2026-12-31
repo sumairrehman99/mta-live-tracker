@@ -1,6 +1,7 @@
 import json
 import time
 from datetime import datetime
+from typing import Literal
 
 import pytz
 import requests
@@ -11,6 +12,7 @@ from app.redis_client import redis_client
 from app.station_lookup import get_nearby_stops
 from app.places import PlaceSearchError, find_places, find_stations
 from app.trips import plan_trip
+from app.departures import get_departures
 
 
 app = FastAPI()
@@ -138,5 +140,15 @@ def get_stations(lat: float, lon: float):
     return {"stations": find_stations(lat, lon)}
 
 @app.get("/trip")
-def get_trip(start_lat: float, start_lon: float, end_lat: float, end_lon: float):
-    return plan_trip((start_lat, start_lon), (end_lat, end_lon))
+def get_trip(
+    start_lat: float,
+    start_lon: float,
+    end_lat: float,
+    end_lon: float,
+    period: Literal["weekday", "saturday", "sunday", "night"] = None,
+):
+    return plan_trip((start_lat, start_lon), (end_lat, end_lon), period)
+
+@app.get("/departures")
+def get_live_departures(platforms: str):
+    return {"departures": get_departures(platforms.split(","))}

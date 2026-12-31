@@ -1,7 +1,8 @@
 from geopy.distance import geodesic
 
+from app.periods import get_period
 from app.places import find_stations, get_walking_minutes
-from app.routing import WAIT_MINUTES, find_route, load_graph
+from app.routing import WAIT_MINUTES, find_route, load_graphs
 from app.simulation import load_reliability, simulate_trip
 from app.station_lookup import get_stop_name
 
@@ -20,17 +21,17 @@ ROUTE_NAMES = {
 SEARCH_RADIUS = 4000
 MAX_STATIONS = 12
 
-graph = load_graph()
+graphs = load_graphs()
 reliability = load_reliability()
 
-ride_minutes = {
-    (ride["route"], ride["from"], ride["to"]): ride["minutes"]
-    for rides in graph["rides"].values()
-    for ride in rides
-}
+
+def find_ride(graph, route, start, end):
+    for ride in graph["rides"][start]:
+        if ride["route"] == route and ride["to"] == end:
+            return ride
 
 
-def get_options(leg):
+def get_options(graph, leg):
     all_routes = {ride["route"] for ride in graph["rides"][leg["from"]]}
     results = {}
 
@@ -54,19 +55,23 @@ def get_options(leg):
             continue
 
         stations = result["legs"][0]["stations"]
+        rides = [
+            find_ride(graph, route, start, end)
+            for start, end in zip(stations, stations[1:])
+        ]
         options.append({
             "route": route,
             "stations": stations,
-            "rides": [
-                (start, end, ride_minutes[route, start, end])
-                for start, end in zip(stations, stations[1:])
-            ],
+            "rides": [(ride["from"], ride["to"], ride["minutes"]) for ride in rides],
+            "wait": rides[0]["wait"],
+            # Live trains are saved by line and platform, such as 4:635N
+            "platform": f"{route}:{stations[0]}{rides[0]['direction']}",
         })
 
     return options
 
 
-def get_change_minutes(legs):
+def get_change_minutes(graph, legs):
     total = 0
 
     for leg, next_leg in zip(legs, legs[1:]):
@@ -77,7 +82,7 @@ def get_change_minutes(legs):
     return total
 
 
-def find_best_route(start, end):
+def find_best_route(graph, start, end):
     # Walking the whole way is the option to beat
     best = {"minutes": get_walking_minutes(geodesic(start, end).meters), "legs": []}
     end_stations = find_stations(*end, SEARCH_RADIUS, MAX_STATIONS)
@@ -102,21 +107,24 @@ def find_best_route(start, end):
     return best
 
 
-def plan_trip(start, end):
-    trip = find_best_route(start, end)
+def plan_trip(start, end, period=None):
+    period = period or get_period()
+    graph = graphs[period]
+    trip = find_best_route(graph, start, end)
 
     if not trip["legs"]:
         return trip
 
-    options = [get_options(leg) for leg in trip["legs"]]
+    options = [get_options(graph, leg) for leg in trip["legs"]]
     fixed_minutes = (
         trip["walk_to_station"]
         + trip["walk_from_station"]
-        + get_change_minutes(trip["legs"])
+        + get_change_minutes(graph, trip["legs"])
     )
 
-    trip.update(simulate_trip(reliability, options, fixed_minutes))
-    trip["days_of_data"] = len(reliability["days"])
+    trip.update(simulate_trip(reliability[period], options, fixed_minutes))
+    trip["platforms"] = [option["platform"] for option in options[0]]
+    trip["days_of_data"] = len(reliability[period]["days"])
     trip["legs"] = [
         {
             "lines": sorted({ROUTE_NAMES.get(option["route"], option["route"]) for option in lines}),

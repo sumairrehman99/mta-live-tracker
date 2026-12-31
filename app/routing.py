@@ -2,23 +2,30 @@ import heapq
 import json
 
 
-# Average wait for a train, added each time one is boarded
+# Used when a ride has no average wait of its own
 WAIT_MINUTES = 4
 
 
-def load_graph():
+def group_by_start(items):
+    groups = {}
+
+    for item in items:
+        groups.setdefault(item["from"], []).append(item)
+
+    return groups
+
+
+def load_graphs():
     with open("data/graph.json") as f:
         data = json.load(f)
 
-    graph = {"rides": {}, "transfers": {}}
+    transfers = group_by_start(data["transfers"])
 
-    for ride in data["rides"]:
-        graph["rides"].setdefault(ride["from"], []).append(ride)
-
-    for transfer in data["transfers"]:
-        graph["transfers"].setdefault(transfer["from"], []).append(transfer)
-
-    return graph
+    # One map each for weekdays, Saturdays, Sundays and nights
+    return {
+        period: {"rides": group_by_start(rides), "transfers": transfers}
+        for period, rides in data["periods"].items()
+    }
 
 
 def get_moves(graph, station, route):
@@ -27,7 +34,7 @@ def get_moves(graph, station, route):
     for ride in graph["rides"].get(station, []):
         # An empty route means the rider is on the platform
         if route == "":
-            minutes = ride["minutes"] + WAIT_MINUTES
+            minutes = ride["minutes"] + ride.get("wait", WAIT_MINUTES)
         elif route == ride["route"]:
             minutes = ride["minutes"]
         else:
